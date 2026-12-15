@@ -16,6 +16,10 @@ const (
 	DefaultTimeout = 3000
 )
 
+// ErrServiceUnavailable is returned by Tx when the tc2-hat-i2c D-Bus service never
+// appeared, which says nothing about the device being asked for.
+var ErrServiceUnavailable = errors.New("dbus service not available within the timeout period")
+
 type TxResponse struct {
 	Response []byte
 	Err      error
@@ -82,7 +86,7 @@ func realTx(address byte, write []byte, readLen, timeout int) ([]byte, error) {
 		if dbusErr, ok := call.Err.(dbus.Error); ok && dbusErr.Name == "org.freedesktop.DBus.Error.ServiceUnknown" {
 			// Service is not available, wait and retry
 			if time.Since(startTime) > maxWaitTime {
-				return nil, errors.New("dbus service not available within the timeout period")
+				return nil, ErrServiceUnavailable
 			}
 			time.Sleep(500 * time.Millisecond) // Wait 500ms before retrying
 		} else {
