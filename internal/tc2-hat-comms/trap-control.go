@@ -40,6 +40,14 @@ func processTrapControl(config *CommsConfig, eventSignals chan event) error {
 	messenger.History = history
 	messenger.Start()
 
+	// Turning comms off, or changing its output, disables the trap.
+	setDisableOutput(func() {
+		if _, err := messenger.SetEnable(false); err != nil {
+			log.Errorf("Failed to disable the trap: %v", err)
+		}
+	})
+	defer setDisableOutput(nil)
+
 	// Start the DBus service so other services can see how connecting to the trap is
 	// going, and once connected, send requests to the trap.
 	if err := startTrapService(messenger); err != nil {

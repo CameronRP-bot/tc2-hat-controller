@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/TheCacophonyProject/event-reporter/v3/eventclient"
+	goconfig "github.com/TheCacophonyProject/go-config"
 	"github.com/TheCacophonyProject/tc2-hat-controller/serialhelper"
 	"periph.io/x/conn/v3/gpio"
 	"periph.io/x/conn/v3/gpio/gpioreg"
@@ -22,7 +23,7 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 	}
 
 	log.Info("Get lock on serial port")
-	if config.CommsOut == "uart" || config.CommsOut == "simple" {
+	if config.CommsOut == goconfig.CommsOutLegacyUART || config.CommsOut == goconfig.CommsOutSimple {
 		serialFile, err := serialhelper.GetSerial(3, gpio.High, gpio.Low, time.Second)
 		if err != nil {
 			return err
@@ -40,6 +41,14 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 	if err := outPin.Out(gpio.Low); err != nil {
 		return fmt.Errorf("failed to set out pin low: %v", err)
 	}
+
+	// Turning comms off, or changing its output, leaves the pin low.
+	setDisableOutput(func() {
+		if err := outPin.Out(gpio.Low); err != nil {
+			log.Errorf("Failed to set out pin low: %v", err)
+		}
+	})
+	defer setDisableOutput(nil)
 
 	trapEnabled := false
 	previousTrapEnabled := false
