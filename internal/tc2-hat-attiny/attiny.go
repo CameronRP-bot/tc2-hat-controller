@@ -311,12 +311,12 @@ func updateATtinyFirmware() error {
 	return nil
 }
 
-// connectToATtinyWithRetries tries to connect to an ATtiny device a certain number
-// of times. If it fails to connect it logs an error message, attempts to update the
-// ATtiny firmware, and will then repeat the process (retries) times.
 // i2cServiceWait is how long connectToATtinyWithRetries waits for the tc2-hat-i2c service.
 var i2cServiceWait = 5 * time.Minute
 
+// connectToATtinyWithRetries tries to connect to an ATtiny device a certain number
+// of times. If it fails to connect it logs an error message, attempts to update the
+// ATtiny firmware, and will then repeat the process (retries) times.
 func connectToATtinyWithRetries(retries int) (*attiny, error) {
 	attempt := 0
 	var unavailableSince time.Time
@@ -338,6 +338,7 @@ func connectToATtinyWithRetries(retries int) (*attiny, error) {
 				return nil, err
 			}
 			log.Printf("Waiting for the I2C service: %v", err)
+			time.Sleep(time.Second)
 			continue
 		}
 		unavailableSince = time.Time{}

@@ -1,7 +1,9 @@
 # tc2-hat-controller
 
 ## Building tc2-hat-comms for a Raspberry Pi
-`$ GOOS=linux GOARCH=arm64 go build -o /tmp/tc2-hat-comms ./cmd/tc2-hat-comms`## tc2-hat-comms outputs
+`$ GOOS=linux GOARCH=arm64 go build -o /tmp/tc2-hat-comms ./cmd/tc2-hat-comms`
+
+## tc2-hat-comms outputs
 
 tc2-hat-comms passes the classifier's results (and the battery's) on to something connected to the
 camera's UART header. `[comms]` in `/etc/cacophony/config.toml` chooses what:

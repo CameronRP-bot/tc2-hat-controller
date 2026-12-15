@@ -32,3 +32,10 @@ func TestNeedsDisableBeforeExit(t *testing.T) {
 		})
 	}
 }
+
+// A config that never set comms-out has no output, so nothing is done to disable a trap at start.
+func TestDisableAtStartNeedsCommsOutSet(t *testing.T) {
+	assert.False(t, isTrapOutput(outputOf(&commsConfig(false, "").Comms)))
+	assert.True(t, isTrapOutput(outputOf(&commsConfig(false, "simple").Comms)))
+	assert.True(t, isTrapOutput(outputOf(&commsConfig(false, "uart").Comms)))
+}
