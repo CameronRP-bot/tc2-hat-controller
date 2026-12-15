@@ -58,6 +58,9 @@ func checkConfigChanges(conf *CommsConfig, configDir string) error {
 		diff := cmp.Diff(conf, newConfig)
 		log.Debug("Config diff:", diff)
 		if diff != "" {
+			if needsDisableBeforeExit(conf, newConfig) {
+				disableBeforeExit()
+			}
 			log.Info("Config changed. Exiting to allow systemctl to restart service.")
 			os.Exit(0)
 		} else {
@@ -97,6 +100,7 @@ func Run(inputArgs []string, ver string) error {
 
 	log.Printf("Running version: %s", version)
 
+	migrateLegacyCommsConfig(args.ConfigDir)
 	config, err := ParseCommsConfig(args.ConfigDir)
 	if err != nil {
 		return err
@@ -107,13 +111,19 @@ func Run(inputArgs []string, ver string) error {
 
 	if !config.Enable {
 		log.Info("Comms disabled, not doing anything.")
+		disableAtStart(config)
 		for {
 			time.Sleep(time.Second)
 		}
 	}
 
-	log.Info("Species to trap:\n", tracks.Species(config.TrapSpecies))
-	log.Info("Species to protect:\n", tracks.Species(config.ProtectSpecies))
+	if config.CommsOut == goconfig.CommsOutAtESL {
+		// Not a trap: it has its own list, in the comms section.
+		log.Info("Species to send:\n", tracks.Species(config.Comms.TargetSpecies))
+	} else {
+		log.Info("Species to trap:\n", tracks.Species(config.TrapConfig.TargetSpecies))
+		log.Info("Species to protect:\n", tracks.Species(config.TrapConfig.ProtectSpecies))
+	}
 
 	eventsChan := make(chan event, 10)
 
@@ -124,7 +134,7 @@ func Run(inputArgs []string, ver string) error {
 	}
 
 	switch config.CommsOut {
-	case "json-out": // Should be ("uart", "json-out"). Currently 'uart' is being used for trap control for sidekick compatibility reasons.
+	case goconfig.CommsOutJSONOut: // Should be ("uart", "json-out"). Currently 'uart' is being used for trap control for sidekick compatibility reasons.
 		log.Info("Running UART/json-out.")
 
 		// uart comms channel listens for tracking events
@@ -142,7 +152,7 @@ func Run(inputArgs []string, ver string) error {
 		if err := processJSONOut(config, args.SendTestClassification, eventsChan, port); err != nil {
 			return err
 		}
-	case "simple":
+	case goconfig.CommsOutSimple:
 		log.Info("Running simple output.")
 
 		// simple comms channel listens for tracking events
@@ -154,7 +164,7 @@ func Run(inputArgs []string, ver string) error {
 		if err := processSimpleOutput(config, eventsChan); err != nil {
 			return err
 		}
-	case "trap-control", "uart": // UART is only used here at the moment for sidekick compatibility
+	case goconfig.CommsOutTrapControl, goconfig.CommsOutLegacyUART: // UART is only used here at the moment for sidekick compatibility
 		log.Info("Running trap-control output.")
 
 		// TODO, check what speed we want for this
@@ -179,7 +189,7 @@ func Run(inputArgs []string, ver string) error {
 		if err := processTrapControl(config, eventsChan); err != nil {
 			return err
 		}
-	case "at-esl":
+	case goconfig.CommsOutAtESL:
 		log.Info("Running AT-ESL output.")
 		config.BaudRate = 4800 // Force AT-ESL baud rate to be 4800
 

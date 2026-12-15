@@ -1,7 +1,8 @@
 
 [Unit]
 Description=Cacophony Project ATtiny controller
-After=multi-user.target
+After=multi-user.target tc2-hat-i2c.service
+Wants=tc2-hat-i2c.service
 ConditionPathExists=/etc/salt/minion_id
 
 [Service]

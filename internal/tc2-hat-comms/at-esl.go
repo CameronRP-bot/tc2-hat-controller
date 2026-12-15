@@ -33,9 +33,37 @@ var (
 	atPostRegTimeout = 2000 * time.Millisecond
 )
 
+// lockoutMinuteEnv, if set to a number of seconds, makes the lockouts' "minutes" that many
+// seconds long, so lockouts of a minute or more can be tested without waiting for them.
+// The node's registers are still in minutes. It's not set on a camera.
+const lockoutMinuteEnv = "TC2_AT_ESL_MINUTE_SECONDS"
+
+// lockoutMinute is how long a lockout minute is.
+var lockoutMinute = lockoutMinuteFromEnv()
+
+func lockoutMinuteFromEnv() time.Duration {
+	value := os.Getenv(lockoutMinuteEnv)
+	if value == "" {
+		return time.Minute
+	}
+	seconds, err := strconv.ParseFloat(value, 64)
+	if err != nil || seconds <= 0 {
+		log.Warnf("Ignoring invalid %s %q", lockoutMinuteEnv, value)
+		return time.Minute
+	}
+	log.Warnf("Lockout minutes are %v seconds long (%s)", seconds, lockoutMinuteEnv)
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// minutesSince is how many minutes it is since t, as lockouts count them (see lockoutMinute).
+func minutesSince(t time.Time) float64 {
+	return float64(time.Since(t)) / float64(lockoutMinute)
+}
+
 type ATESLMessenger struct {
-	BaudRate    int
-	TrapSpecies map[string]int32
+	BaudRate int
+	// TargetSpecies is the comms section's list, not the trap section's: at-esl isn't a trap.
+	TargetSpecies map[string]int32
 }
 
 type ATESLLastPrediction struct {
@@ -71,7 +99,7 @@ func processATESL(config *CommsConfig, testClassification *TestClassification, e
 
 	messenger := ATESLMessenger{
 		config.BaudRate,
-		config.TrapSpecies,
+		config.Comms.TargetSpecies,
 	}
 
 	if testClassification != nil {
@@ -115,7 +143,7 @@ func processATESL(config *CommsConfig, testClassification *TestClassification, e
 func (a ATESLMessenger) processBatteryEvent(b batteryEvent, l *ATESLLastBattery) error {
 	log.Infof("Processing battery event: %+v", b)
 
-	lastBattery := time.Since(l.When).Minutes()
+	lastBattery := minutesSince(l.When)
 	log.Infof("Last battery reading %v minutes ago (lockout %v at %v)", lastBattery, l.Lockout, l.When)
 
 	// It's a battery reading, but within the event lockout - skip notifying
@@ -150,7 +178,7 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 	// The ESL API also assumes all events are 'now' so we also need to extend that to be able to provide
 	// the age in seconds/minutes if the age is over some reasonable threshold - maybe 2-5mins.
 
-	lastPrediction := time.Since(l.When).Minutes()
+	lastPrediction := minutesSince(l.When)
 	log.Debugf("Last prediction %v minutes ago (lockout %v at %v)", lastPrediction, l.Lockout, l.When)
 
 	// It's a prediction frame, but within the event lockout - skip notifying
@@ -165,8 +193,8 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 
 	var targetConfidence int32 = 0
 	target := false
-	// We've found an object - is it a target (trapable) species?
-	if len(a.TrapSpecies) == 0 { // null is wild
+	// We've found an object - is it a target species?
+	if len(a.TargetSpecies) == 0 { // null is wild
 
 		// We can do without false-positives, not quite any :)
 		if t.What == "false-positive" {
@@ -177,7 +205,7 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 		targetConfidence = 50 // limit to 50% to avoid too much noise
 
 		// Special handler for any - with confidence setting
-	} else if _, found := a.TrapSpecies["any"]; found {
+	} else if _, found := a.TargetSpecies["any"]; found {
 
 		// We can do without false-positives, not quite any :)
 		if t.What == "false-positive" {
@@ -185,12 +213,12 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 		}
 
 		target = true
-		targetConfidence = a.TrapSpecies["any"]
+		targetConfidence = a.TargetSpecies["any"]
 
 		// If we have specific species let's check for specific confidence levels oer species
-	} else if _, found := a.TrapSpecies[t.What]; found {
+	} else if _, found := a.TargetSpecies[t.What]; found {
 		target = true
-		targetConfidence = a.TrapSpecies[t.What]
+		targetConfidence = a.TargetSpecies[t.What]
 	}
 
 	if target && t.Confidence >= targetConfidence {

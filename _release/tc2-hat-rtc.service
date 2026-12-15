@@ -1,6 +1,8 @@
 [Unit]
 Description=Set system time from RTC
 Before=network.target tc2-hat-attiny.service
+After=tc2-hat-i2c.service
+Wants=tc2-hat-i2c.service
 
 [Service]
 ExecStart=/usr/bin/tc2-hat-rtc service

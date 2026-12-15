@@ -38,11 +38,11 @@ func startService() error {
 	if err != nil {
 		return err
 	}
-	reply, err := conn.RequestName(dbusName, dbus.NameFlagDoNotQueue)
-	if err != nil {
-		return err
-	}
-	if reply != dbus.RequestNameReplyPrimaryOwner {
+	// Bail out early if another instance already owns the name, before touching the
+	// hardware. Request the name last: with Type=dbus, systemd treats the service as
+	// started once it holds the name, and calls made before the methods are exported fail.
+	var nameTaken bool
+	if err := conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, dbusName).Store(&nameTaken); err == nil && nameTaken {
 		return errors.New("name already taken")
 	}
 
@@ -94,6 +94,14 @@ func startService() error {
 
 	conn.Export(s, dbusPath, dbusName)
 	conn.Export(genIntrospectable(s), dbusPath, "org.freedesktop.DBus.Introspectable")
+
+	reply, err := conn.RequestName(dbusName, dbus.NameFlagDoNotQueue)
+	if err != nil {
+		return err
+	}
+	if reply != dbus.RequestNameReplyPrimaryOwner {
+		return errors.New("name already taken")
+	}
 	return nil
 }
 

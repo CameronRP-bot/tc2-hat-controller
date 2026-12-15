@@ -282,6 +282,13 @@ func updateATtinyFirmware() error {
 		if err := exec.Command("systemctl", "stop", tc2AgentService).Run(); err != nil {
 			return err
 		}
+		// Whatever happens below, don't leave tc2-agent stopped: nothing else starts it.
+		defer func() {
+			log.Println("Starting tc2-agent")
+			if err := exec.Command("systemctl", "start", tc2AgentService).Run(); err != nil {
+				log.Println("Failed to start tc2-agent:", err)
+			}
+		}()
 	}
 
 	log.Println("Pinging device.")
@@ -301,21 +308,18 @@ func updateATtinyFirmware() error {
 		return err
 	}
 	time.Sleep(1 * time.Second)
-
-	if tc2Enabled {
-		log.Println("Starting tc2-agent")
-		if err := exec.Command("systemctl", "start", tc2AgentService).Run(); err != nil {
-			return err
-		}
-	}
 	return nil
 }
+
+// i2cServiceWait is how long connectToATtinyWithRetries waits for the tc2-hat-i2c service.
+var i2cServiceWait = 5 * time.Minute
 
 // connectToATtinyWithRetries tries to connect to an ATtiny device a certain number
 // of times. If it fails to connect it logs an error message, attempts to update the
 // ATtiny firmware, and will then repeat the process (retries) times.
 func connectToATtinyWithRetries(retries int) (*attiny, error) {
 	attempt := 0
+	var unavailableSince time.Time
 	for {
 		attiny, err := connectToATtiny()
 		if err == nil {
@@ -323,6 +327,21 @@ func connectToATtinyWithRetries(retries int) (*attiny, error) {
 			attiny.writeAuxState()
 			return attiny, err
 		}
+		if errors.Is(err, i2crequest.ErrServiceUnavailable) {
+			// tc2-hat-i2c isn't up yet, as can happen at boot on a slow device. That says
+			// nothing about the ATtiny's state, so don't stop tc2-agent and tc2-hat-comms
+			// to reprogram it. Wait for the service instead; systemd restarts us if it never appears.
+			if unavailableSince.IsZero() {
+				unavailableSince = time.Now()
+			}
+			if time.Since(unavailableSince) > i2cServiceWait {
+				return nil, err
+			}
+			log.Printf("Waiting for the I2C service: %v", err)
+			time.Sleep(time.Second)
+			continue
+		}
+		unavailableSince = time.Time{}
 		if attempt < retries {
 			log.Printf("Failed to initialize attiny: %v, trying %d more times.\n", err, retries-attempt)
 		} else {

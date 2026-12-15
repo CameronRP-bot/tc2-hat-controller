@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/TheCacophonyProject/event-reporter/v3/eventclient"
+	goconfig "github.com/TheCacophonyProject/go-config"
 	"github.com/TheCacophonyProject/tc2-hat-controller/serialhelper"
 	"periph.io/x/conn/v3/gpio"
 	"periph.io/x/conn/v3/gpio/gpioreg"
@@ -22,7 +23,7 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 	}
 
 	log.Info("Get lock on serial port")
-	if config.CommsOut == "uart" || config.CommsOut == "simple" {
+	if config.CommsOut == goconfig.CommsOutLegacyUART || config.CommsOut == goconfig.CommsOutSimple {
 		serialFile, err := serialhelper.GetSerial(3, gpio.High, gpio.Low, time.Second)
 		if err != nil {
 			return err
@@ -41,6 +42,14 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 		return fmt.Errorf("failed to set out pin low: %v", err)
 	}
 
+	// Turning comms off, or changing its output, leaves the pin low.
+	setDisableOutput(func() {
+		if err := outPin.Out(gpio.Low); err != nil {
+			log.Errorf("Failed to set out pin low: %v", err)
+		}
+	})
+	defer setDisableOutput(nil)
+
 	trapEnabled := false
 	previousTrapEnabled := false
 	lastProtectSpeciesSighting := time.Time{}
@@ -50,12 +59,12 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 
 	for {
 		now := time.Now()
-		trapEnabled = config.TrapEnabledByDefault
+		trapEnabled = config.TrapConfig.EnabledByDefault()
 
 		// Check if species sighting influences trap state
-		if lastProtectSpeciesSighting.Add(config.ProtectDuration).After(now) {
+		if lastProtectSpeciesSighting.Add(config.TrapConfig.ProtectDuration).After(now) {
 			trapEnabled = false // Disable trap if protective species has been sighted recently
-		} else if lastTrapSpeciesSighting.Add(config.TrapDuration).After(now) {
+		} else if lastTrapSpeciesSighting.Add(config.TrapConfig.TrapDuration).After(now) {
 			trapEnabled = true // Enable trap if trap species has been sighted recently
 		}
 
@@ -63,8 +72,13 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 		if trapEnabled != previousTrapEnabled {
 			if trapEnabled {
 				log.Infof("Enabling trap: %s", enablingReason)
-				if err := outPin.Out(gpio.High); err != nil {
-					return fmt.Errorf("failed to set out pin high: %v", err)
+				var pinErr error
+				if !whileNotShuttingDown(func() { pinErr = outPin.Out(gpio.High) }) {
+					log.Info("Comms is shutting down, not enabling trap.")
+					blockUntilExit()
+				}
+				if pinErr != nil {
+					return fmt.Errorf("failed to set out pin high: %v", pinErr)
 				}
 				eventclient.AddEvent(eventclient.Event{
 					Timestamp: time.Now(),
@@ -92,7 +106,7 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 
 		// Delay 10 seconds or until the trap should be disabled
 		var delay = 10 * time.Second
-		trapDisableTime := lastTrapSpeciesSighting.Add(config.TrapDuration)
+		trapDisableTime := lastTrapSpeciesSighting.Add(config.TrapConfig.TrapDuration)
 		// Only wait for the disable time if it is still ahead. If it has already passed (e.g. trap
 		// enabled by default with no recent sighting) a zero or negative delay would make
 		// time.After fire straight away and this loop would spin.
@@ -111,7 +125,7 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 				log.Debugf("Received tracking event: %+v", v)
 				log.Debugf("Found new track: %+v", t)
 
-				protect, animal, conf := v.Species.MatchSpeciesWithConfidence(config.ProtectSpecies)
+				protect, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapConfig.ProtectSpecies)
 				if protect {
 					disablingReason = fmt.Sprintf("Found an %s of confidence %d that needs to be protected", animal, conf)
 					log.Debug(disablingReason)
@@ -119,7 +133,7 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 					break
 				}
 
-				trap, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapSpecies)
+				trap, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapConfig.TargetSpecies)
 				if trap {
 					enablingReason = fmt.Sprintf("Found an %s of confidence %d that needs to be trapped", animal, conf)
 					log.Debug(enablingReason)

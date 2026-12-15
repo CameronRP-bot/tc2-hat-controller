@@ -3,7 +3,9 @@ Description=Cacophony Project I2C
 Before=network.target tc2-hat-attiny.service
 
 [Service]
-Type=simple
+# Started once it owns its D-Bus name, so the services that order after it can use it.
+Type=dbus
+BusName=org.cacophony.i2c
 ExecStart=/usr/bin/tc2-hat-i2c service
 Restart=on-failure
 RestartSec=5s
