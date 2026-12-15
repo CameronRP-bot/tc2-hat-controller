@@ -163,15 +163,15 @@ func trapState(config *CommsConfig, protect, trap sighting, now time.Time) (enab
 	if config.LowPowerMode {
 		return false, "Camera is in low power mode, so it can't enable the trap", nil
 	}
-	if !protect.time.IsZero() && protect.time.Add(config.ProtectDuration).After(now) {
+	if !protect.time.IsZero() && protect.time.Add(config.TrapConfig.ProtectDuration).After(now) {
 		return false, fmt.Sprintf("Found an %s of confidence %d that needs to be protected (seen at %s)",
 			protect.animal, protect.confidence, protect.time.Format("15:04:05")), &protect
 	}
-	if !trap.time.IsZero() && trap.time.Add(config.TrapDuration).After(now) {
+	if !trap.time.IsZero() && trap.time.Add(config.TrapConfig.TrapDuration).After(now) {
 		return true, fmt.Sprintf("Found an %s of confidence %d that needs to be trapped (seen at %s)",
 			trap.animal, trap.confidence, trap.time.Format("15:04:05")), &trap
 	}
-	if config.TrapEnabledByDefault {
+	if config.TrapConfig.EnabledByDefault() {
 		return true, "No protect or trap species seen recently, trap is enabled by default", nil
 	}
 	return false, "No protect or trap species seen recently, trap is disabled by default", nil
@@ -270,7 +270,7 @@ func classificationChecks(config *CommsConfig, eventSignals chan event, messenge
 		firstCheck = false
 
 		var delay = 10 * time.Second
-		trapDisableTime := lastTrapSighting.time.Add(config.TrapDuration)
+		trapDisableTime := lastTrapSighting.time.Add(config.TrapConfig.TrapDuration)
 		if trapEnabled && time.Until(trapDisableTime) < delay {
 			delay = time.Until(trapDisableTime)
 		}
@@ -283,14 +283,14 @@ func classificationChecks(config *CommsConfig, eventSignals chan event, messenge
 				log.Debugf("Received tracking event: %+v", v)
 				trackStartTime = v.TrackStartTime
 
-				protect, animal, conf := v.Species.MatchSpeciesWithConfidence(config.ProtectSpecies)
+				protect, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapConfig.ProtectSpecies)
 				if protect {
 					log.Debugf("Found an %s of confidence %d that needs to be protected", animal, conf)
 					lastProtectSighting = sighting{time: time.Now(), animal: animal, confidence: conf}
 					break
 				}
 
-				trap, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapSpecies)
+				trap, animal, conf := v.Species.MatchSpeciesWithConfidence(config.TrapConfig.TargetSpecies)
 				if trap {
 					log.Debugf("Found an %s of confidence %d that needs to be trapped", animal, conf)
 					lastTrapSighting = sighting{time: time.Now(), animal: animal, confidence: conf}

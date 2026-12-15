@@ -112,8 +112,8 @@ func Run(inputArgs []string, ver string) error {
 		}
 	}
 
-	log.Info("Species to trap:\n", tracks.Species(config.TrapSpecies))
-	log.Info("Species to protect:\n", tracks.Species(config.ProtectSpecies))
+	log.Info("Species to trap:\n", tracks.Species(config.TrapConfig.TargetSpecies))
+	log.Info("Species to protect:\n", tracks.Species(config.TrapConfig.ProtectSpecies))
 
 	eventsChan := make(chan event, 10)
 

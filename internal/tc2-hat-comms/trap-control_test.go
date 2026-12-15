@@ -94,10 +94,14 @@ func TestTrapState(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := &CommsConfig{Comms: config.Comms{
-				TrapEnabledByDefault: tt.enabledByDefault,
-				ProtectDuration:      time.Minute,
-				TrapDuration:         2 * time.Minute,
+			defaultState := config.TrapSafe
+			if tt.enabledByDefault {
+				defaultState = config.TrapArmed
+			}
+			conf := &CommsConfig{TrapConfig: config.Trap{
+				DefaultState:    defaultState,
+				ProtectDuration: time.Minute,
+				TrapDuration:    2 * time.Minute,
 			}, LowPowerMode: tt.lowPowerMode}
 			enabled, reason, trigger := trapState(conf, tt.protect, tt.trap, now)
 			assert.Equal(t, tt.wantEnabled, enabled)

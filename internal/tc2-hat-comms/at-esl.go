@@ -71,7 +71,7 @@ func processATESL(config *CommsConfig, testClassification *TestClassification, e
 
 	messenger := ATESLMessenger{
 		config.BaudRate,
-		config.TrapSpecies,
+		config.TrapConfig.TargetSpecies,
 	}
 
 	if testClassification != nil {
