@@ -24,7 +24,25 @@ const disableTimeout = 15 * time.Second
 var (
 	disableMu     sync.Mutex
 	disableOutput func()
+
+	// shutdownMu guards shuttingDown. An output holds it for reading while it enables its
+	// trap; shutting down takes it for writing, so it waits for any enable in progress and
+	// no enable can start after the trap has been disabled for exit.
+	shutdownMu   sync.RWMutex
+	shuttingDown bool
 )
+
+// whileNotShuttingDown runs f, which enables the trap, unless the service is shutting down
+// to disable it. It reports whether f ran.
+func whileNotShuttingDown(f func()) bool {
+	shutdownMu.RLock()
+	defer shutdownMu.RUnlock()
+	if shuttingDown {
+		return false
+	}
+	f()
+	return true
+}
 
 // setDisableOutput sets what disables the running output's trap, or clears it.
 func setDisableOutput(disable func()) {
@@ -58,6 +76,11 @@ func needsDisableBeforeExit(old, new *CommsConfig) bool {
 
 // disableBeforeExit disables the running output's trap, waiting up to disableTimeout.
 func disableBeforeExit() {
+	// Waits for any enable in progress, and stops the output from sending any more.
+	shutdownMu.Lock()
+	shuttingDown = true
+	shutdownMu.Unlock()
+
 	disableMu.Lock()
 	disable := disableOutput
 	disableMu.Unlock()
@@ -129,4 +152,10 @@ func disableTrapOverUART() error {
 		return fmt.Errorf("failed to disable the trap: %v", err)
 	}
 	return nil
+}
+
+// blockUntilExit blocks forever. An output that finds the service is shutting down calls it
+// instead of returning, as returning would close the port that the trap is disabled over.
+func blockUntilExit() {
+	select {}
 }

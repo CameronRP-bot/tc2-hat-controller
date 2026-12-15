@@ -18,17 +18,26 @@ type CommsConfig struct {
 	LowPowerMode bool
 }
 
-func ParseCommsConfig(configDir string) (*CommsConfig, error) {
+// migrateLegacyCommsConfig moves trap settings an older config file has in the comms section to
+// where they are now. This writes the config file, so it is done once at startup rather than
+// each time the config is parsed to look for changes.
+func migrateLegacyCommsConfig(configDir string) {
 	conf, err := config.New(configDir)
 	if err != nil {
-		return nil, err
+		log.Errorf("Error loading config to migrate the trap settings: %v", err)
+		return
 	}
-
-	// Trap settings an older config file has in the comms section move to where they are now.
 	if migrated, err := conf.MigrateLegacyComms(); err != nil {
 		log.Errorf("Error migrating the trap settings out of the comms section: %v", err)
 	} else if migrated {
 		log.Info("Moved the trap settings in the comms section to where they are now.")
+	}
+}
+
+func ParseCommsConfig(configDir string) (*CommsConfig, error) {
+	conf, err := config.New(configDir)
+	if err != nil {
+		return nil, err
 	}
 
 	c := config.DefaultComms()

@@ -72,8 +72,13 @@ func processSimpleOutput(config *CommsConfig, eventSignals chan event) error {
 		if trapEnabled != previousTrapEnabled {
 			if trapEnabled {
 				log.Infof("Enabling trap: %s", enablingReason)
-				if err := outPin.Out(gpio.High); err != nil {
-					return fmt.Errorf("failed to set out pin high: %v", err)
+				var pinErr error
+				if !whileNotShuttingDown(func() { pinErr = outPin.Out(gpio.High) }) {
+					log.Info("Comms is shutting down, not enabling trap.")
+					blockUntilExit()
+				}
+				if pinErr != nil {
+					return fmt.Errorf("failed to set out pin high: %v", pinErr)
 				}
 				eventclient.AddEvent(eventclient.Event{
 					Timestamp: time.Now(),

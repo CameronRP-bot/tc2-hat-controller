@@ -100,6 +100,7 @@ func Run(inputArgs []string, ver string) error {
 
 	log.Printf("Running version: %s", version)
 
+	migrateLegacyCommsConfig(args.ConfigDir)
 	config, err := ParseCommsConfig(args.ConfigDir)
 	if err != nil {
 		return err

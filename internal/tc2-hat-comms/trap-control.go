@@ -210,7 +210,12 @@ func classificationChecks(config *CommsConfig, eventSignals chan event, messenge
 		if firstCheck || trapEnabled != previousTrapEnabled {
 			if trapEnabled {
 				log.Infof("Enabling trap, reason: %s", reason)
-				success, err := messenger.SetEnable(true)
+				var success bool
+				var err error
+				if !whileNotShuttingDown(func() { success, err = messenger.SetEnable(true) }) {
+					log.Info("Comms is shutting down, not enabling trap.")
+					blockUntilExit()
+				}
 				if err != nil {
 					return fmt.Errorf("failed to enable trap: %v", err)
 				}
@@ -267,7 +272,11 @@ func classificationChecks(config *CommsConfig, eventSignals chan event, messenge
 			// Renew the enable so the trap stays enabled. If this fails it is tried again on
 			// the next check, well before the last enable runs out.
 			log.Debug("Renewing trap enable")
-			if _, err := messenger.RenewEnable(); err != nil {
+			var err error
+			if !whileNotShuttingDown(func() { _, err = messenger.RenewEnable() }) {
+				blockUntilExit()
+			}
+			if err != nil {
 				log.Errorf("Failed to renew trap enable: %v", err)
 			} else {
 				lastEnableSent = time.Now()
