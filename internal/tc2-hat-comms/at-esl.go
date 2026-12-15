@@ -33,6 +33,33 @@ var (
 	atPostRegTimeout = 2000 * time.Millisecond
 )
 
+// lockoutMinuteEnv, if set to a number of seconds, makes the lockouts' "minutes" that many
+// seconds long, so lockouts of a minute or more can be tested without waiting for them.
+// The node's registers are still in minutes. It's not set on a camera.
+const lockoutMinuteEnv = "TC2_AT_ESL_MINUTE_SECONDS"
+
+// lockoutMinute is how long a lockout minute is.
+var lockoutMinute = lockoutMinuteFromEnv()
+
+func lockoutMinuteFromEnv() time.Duration {
+	value := os.Getenv(lockoutMinuteEnv)
+	if value == "" {
+		return time.Minute
+	}
+	seconds, err := strconv.ParseFloat(value, 64)
+	if err != nil || seconds <= 0 {
+		log.Warnf("Ignoring invalid %s %q", lockoutMinuteEnv, value)
+		return time.Minute
+	}
+	log.Warnf("Lockout minutes are %v seconds long (%s)", seconds, lockoutMinuteEnv)
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// minutesSince is how many minutes it is since t, as lockouts count them (see lockoutMinute).
+func minutesSince(t time.Time) float64 {
+	return float64(time.Since(t)) / float64(lockoutMinute)
+}
+
 type ATESLMessenger struct {
 	BaudRate    int
 	TrapSpecies map[string]int32
@@ -115,7 +142,7 @@ func processATESL(config *CommsConfig, testClassification *TestClassification, e
 func (a ATESLMessenger) processBatteryEvent(b batteryEvent, l *ATESLLastBattery) error {
 	log.Infof("Processing battery event: %+v", b)
 
-	lastBattery := time.Since(l.When).Minutes()
+	lastBattery := minutesSince(l.When)
 	log.Infof("Last battery reading %v minutes ago (lockout %v at %v)", lastBattery, l.Lockout, l.When)
 
 	// It's a battery reading, but within the event lockout - skip notifying
@@ -150,7 +177,7 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 	// The ESL API also assumes all events are 'now' so we also need to extend that to be able to provide
 	// the age in seconds/minutes if the age is over some reasonable threshold - maybe 2-5mins.
 
-	lastPrediction := time.Since(l.When).Minutes()
+	lastPrediction := minutesSince(l.When)
 	log.Debugf("Last prediction %v minutes ago (lockout %v at %v)", lastPrediction, l.Lockout, l.When)
 
 	// It's a prediction frame, but within the event lockout - skip notifying
