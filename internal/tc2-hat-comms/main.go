@@ -112,8 +112,13 @@ func Run(inputArgs []string, ver string) error {
 		}
 	}
 
-	log.Info("Species to trap:\n", tracks.Species(config.TrapConfig.TargetSpecies))
-	log.Info("Species to protect:\n", tracks.Species(config.TrapConfig.ProtectSpecies))
+	if config.CommsOut == "at-esl" {
+		// Not a trap: it has its own list, in the comms section.
+		log.Info("Species to send:\n", tracks.Species(config.Comms.TargetSpecies))
+	} else {
+		log.Info("Species to trap:\n", tracks.Species(config.TrapConfig.TargetSpecies))
+		log.Info("Species to protect:\n", tracks.Species(config.TrapConfig.ProtectSpecies))
+	}
 
 	eventsChan := make(chan event, 10)
 

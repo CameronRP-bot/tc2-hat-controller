@@ -61,8 +61,9 @@ func minutesSince(t time.Time) float64 {
 }
 
 type ATESLMessenger struct {
-	BaudRate    int
-	TrapSpecies map[string]int32
+	BaudRate int
+	// TargetSpecies is the comms section's list, not the trap section's: at-esl isn't a trap.
+	TargetSpecies map[string]int32
 }
 
 type ATESLLastPrediction struct {
@@ -98,7 +99,7 @@ func processATESL(config *CommsConfig, testClassification *TestClassification, e
 
 	messenger := ATESLMessenger{
 		config.BaudRate,
-		config.TrapConfig.TargetSpecies,
+		config.Comms.TargetSpecies,
 	}
 
 	if testClassification != nil {
@@ -192,8 +193,8 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 
 	var targetConfidence int32 = 0
 	target := false
-	// We've found an object - is it a target (trapable) species?
-	if len(a.TrapSpecies) == 0 { // null is wild
+	// We've found an object - is it a target species?
+	if len(a.TargetSpecies) == 0 { // null is wild
 
 		// We can do without false-positives, not quite any :)
 		if t.What == "false-positive" {
@@ -204,7 +205,7 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 		targetConfidence = 50 // limit to 50% to avoid too much noise
 
 		// Special handler for any - with confidence setting
-	} else if _, found := a.TrapSpecies["any"]; found {
+	} else if _, found := a.TargetSpecies["any"]; found {
 
 		// We can do without false-positives, not quite any :)
 		if t.What == "false-positive" {
@@ -212,12 +213,12 @@ func (a ATESLMessenger) processTrackingEvent(t trackingEvent, l *ATESLLastPredic
 		}
 
 		target = true
-		targetConfidence = a.TrapSpecies["any"]
+		targetConfidence = a.TargetSpecies["any"]
 
 		// If we have specific species let's check for specific confidence levels oer species
-	} else if _, found := a.TrapSpecies[t.What]; found {
+	} else if _, found := a.TargetSpecies[t.What]; found {
 		target = true
-		targetConfidence = a.TrapSpecies[t.What]
+		targetConfidence = a.TargetSpecies[t.What]
 	}
 
 	if target && t.Confidence >= targetConfidence {

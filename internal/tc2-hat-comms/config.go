@@ -24,6 +24,13 @@ func ParseCommsConfig(configDir string) (*CommsConfig, error) {
 		return nil, err
 	}
 
+	// Trap settings an older config file has in the comms section move to where they are now.
+	if migrated, err := conf.MigrateLegacyComms(); err != nil {
+		log.Errorf("Error migrating the trap settings out of the comms section: %v", err)
+	} else if migrated {
+		log.Info("Moved the trap settings in the comms section to where they are now.")
+	}
+
 	c := config.DefaultComms()
 	if err := conf.Unmarshal(config.CommsKey, &c); err != nil {
 		return nil, err
