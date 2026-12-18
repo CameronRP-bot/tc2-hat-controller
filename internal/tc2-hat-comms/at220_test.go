@@ -56,3 +56,11 @@ func TestAT220EventDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestAT220UploadNow(t *testing.T) {
+	for why, want := range map[byte]bool{2: true, 6: true, 8: true, 4: false, 11: false, 12: false} {
+		if at220UploadNow[why] != want {
+			t.Errorf("why %d: upload now = %v, want %v", why, at220UploadNow[why], want)
+		}
+	}
+}

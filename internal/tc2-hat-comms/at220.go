@@ -29,6 +29,22 @@ const (
 	at220RequestTimeout = 10 * time.Second
 )
 
+// at220UploadNow is the Why codes whose events are uploaded straight away rather than with
+// the next regular upload: a pack that was asked for, a catch or the trap going off, and
+// faults.
+var at220UploadNow = map[byte]bool{
+	2: true, 13: true, // Device request (manual request)
+	5: true, 6: true, 10: true, 14: true, // Rat or possum caught, trap slipped, chipped cat
+	8: true, 9: true, // Fault: timeout, low battery
+}
+
+// uploadNow asks event-reporter to send the queued events now.
+func uploadNow() {
+	if err := eventclient.UploadEvents(); err != nil {
+		log.Errorf("Failed to request an events upload: %v", err)
+	}
+}
+
 // at220Service is the DBus service (org.cacophony.trap) for asking the trap for a pack.
 type at220Service struct {
 	pin gpio.PinOut // The Pi's UART TX, which is the trap's pack request line.
@@ -37,8 +53,8 @@ type at220Service struct {
 	packs chan struct{} // A pack has been read and its event added.
 }
 
-// RequestPack asks the trap for a data pack by holding its request line high, waits for the
-// pack, then uploads the events straight away so the pack's event is sent.
+// RequestPack asks the trap for a data pack by holding its request line high and waits for it.
+// The pack's event is uploaded straight away, as for any pack that was asked for.
 func (s *at220Service) RequestPack() *dbus.Error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -73,10 +89,8 @@ func (s *at220Service) RequestPack() *dbus.Error {
 		if err != nil {
 			log.Errorf("Failed to add AT220 comms lost event: %v", err)
 		}
+		uploadNow()
 		return trapDbusErr(fmt.Errorf("no data pack from the trap after %s", at220RequestTimeout))
-	}
-	if err := eventclient.UploadEvents(); err != nil {
-		return trapDbusErr(fmt.Errorf("got the pack but failed to request the events upload: %v", err))
 	}
 	return nil
 }
@@ -276,6 +290,8 @@ func processAT220(config *CommsConfig) error {
 		})
 		if err != nil {
 			log.Errorf("Failed to add AT220 pack event: %v", err)
+		} else if at220UploadNow[pack.Data[1]] {
+			uploadNow()
 		}
 		select {
 		case service.packs <- struct{}{}:
