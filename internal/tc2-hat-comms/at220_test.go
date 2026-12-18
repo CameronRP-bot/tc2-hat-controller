@@ -39,3 +39,20 @@ func TestStripNULs(t *testing.T) {
 		t.Fatalf("got %q, %d", got, n)
 	}
 }
+
+func TestAT220EventDetails(t *testing.T) {
+	p, err := parseAT220Pack(at220Example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := p.eventDetails("x")
+	want := map[string]interface{}{
+		"why": 15, "why-name": "Disarmed (set disarm 1)", "sequence": 10, "firmware": "37.10",
+		"bar-state": 25, "battery-voltage": 10.1, "eye-2-lit": 3888, "disarm-source": 1, "pump-cycles": 3,
+	}
+	for k, v := range want {
+		if d[k] != v {
+			t.Errorf("%s = %v, want %v", k, d[k], v)
+		}
+	}
+}

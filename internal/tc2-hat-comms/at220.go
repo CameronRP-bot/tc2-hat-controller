@@ -4,7 +4,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/TheCacophonyProject/event-reporter/v3/eventclient"
 	"github.com/TheCacophonyProject/tc2-hat-controller/serialhelper"
 	"periph.io/x/conn/v3/gpio"
 	"periph.io/x/conn/v3/gpio/gpioreg"
@@ -22,6 +24,59 @@ const (
 // at220Pack is a data pack from the trap: `$2C<88 hex chars>*<CRC, 4 hex chars>`.
 type at220Pack struct {
 	Data []byte // The 44 data bytes.
+}
+
+var at220Why = map[byte]string{
+	0: "Unknown", 1: "Power on", 2: "Device request, Trap set", 3: "Wi-Fi test", 4: "Button press",
+	5: "Rat caught", 6: "Possum caught", 7: "Reset, trap set again", 8: "Fault: timeout",
+	9: "Fault: low battery", 10: "Trap slipped", 11: "Night", 12: "Dawn",
+	13: "Device request, Trap not set", 14: "Chipped cat detected", 15: "Disarmed (set disarm 1)",
+	16: "Armed again (set disarm 0)", 17: "Disarmed by trap enable (pin 5)",
+	18: "Armed again by trap enable (pin 5)",
+}
+
+func (p *at220Pack) u16(i int) int { return int(p.Data[i])<<8 | int(p.Data[i+1]) }
+
+// eventDetails is what is reported for the pack. Byte numbers are those in the trap's data pack
+// description. Values are as sent, except the battery (volts) and the eye readings (12-bit).
+func (p *at220Pack) eventDetails(raw string) map[string]interface{} {
+	d := p.Data
+	why := fmt.Sprintf("Unknown (%d)", d[1])
+	if name, ok := at220Why[d[1]]; ok {
+		why = name
+	}
+	return map[string]interface{}{
+		"pack":              raw,
+		"why":               int(d[1]),
+		"why-name":          why,
+		"sequence":          int(d[2]),
+		"format":            int(d[3]),
+		"firmware":          fmt.Sprintf("%d.%d", d[4], d[0x15]),
+		"serial-number":     int(d[5])<<16 | p.u16(6),
+		"features":          int(d[8]),
+		"event-or-error":    int(d[9]),
+		"boot-count":        int(d[0x0A]),
+		"last-reset-reason": int(d[0x0B]),
+		"bar-state":         int(d[0x0C]),
+		"pump-state":        int(d[0x0D]),
+		"eye-status":        int(d[0x0E]),
+		"battery-voltage":   float64(d[0x0F]) / 10,
+		"eye-1-dark":        int(d[0x10]) * 16,
+		"eye-1-lit":         int(d[0x11]) * 16,
+		"eye-2-dark":        int(d[0x12]) * 16,
+		"eye-2-lit":         int(d[0x13]) * 16,
+		"last-night-length": int(d[0x14]) * 256, // seconds
+		"disarm-source":     int(d[0x17]),
+		"life-cycles":       p.u16(0x18),
+		"night-count":       p.u16(0x1A),
+		"last-release-ms":   p.u16(0x1C),
+		"run-on-ms":         p.u16(0x1E),
+		"bar-cycles":        int(d[0x20]),
+		"eye-triggers":      int(d[0x21]),
+		"possums":           int(d[0x22]),
+		"active-minutes":    int(d[0x23]),
+		"pump-cycles":       p.u16(0x26),
+	}
 }
 
 // crc16CCITT is CRC16-CCITT (polynomial 0x1021, start 0xFFFF).
@@ -118,8 +173,18 @@ func processAT220(config *CommsConfig) error {
 		}
 		// %q shows any other stray bytes around the pack.
 		log.Infof("AT220 pack: %q", text)
-		if _, err := parseAT220Pack(text); err != nil {
+		pack, err := parseAT220Pack(text)
+		if err != nil {
 			log.Warnf("AT220 pack not valid: %v", err)
+			continue
+		}
+		err = eventclient.AddEvent(eventclient.Event{
+			Timestamp: time.Now(),
+			Type:      "at220Pack",
+			Details:   pack.eventDetails(strings.ToUpper(hex.EncodeToString(pack.Data))),
+		})
+		if err != nil {
+			log.Errorf("Failed to add AT220 pack event: %v", err)
 		}
 	}
 	return fmt.Errorf("serial port closed")
