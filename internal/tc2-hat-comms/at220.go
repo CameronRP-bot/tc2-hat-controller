@@ -62,6 +62,17 @@ func (s *at220Service) RequestPack() *dbus.Error {
 		log.Errorf("Failed to set the request line low: %v", err)
 	}
 	if timedOut {
+		err := eventclient.AddEvent(eventclient.Event{
+			Timestamp: time.Now(),
+			Type:      "at220CommsLost",
+			Details: map[string]interface{}{
+				"reason":          "no data pack from the trap after a request",
+				"timeout-seconds": int(at220RequestTimeout.Seconds()),
+			},
+		})
+		if err != nil {
+			log.Errorf("Failed to add AT220 comms lost event: %v", err)
+		}
 		return trapDbusErr(fmt.Errorf("no data pack from the trap after %s", at220RequestTimeout))
 	}
 	if err := eventclient.UploadEvents(); err != nil {
