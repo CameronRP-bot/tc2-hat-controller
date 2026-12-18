@@ -2,12 +2,16 @@ package comms
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TheCacophonyProject/event-reporter/v3/eventclient"
 	"github.com/TheCacophonyProject/tc2-hat-controller/serialhelper"
+	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/introspect"
 	"periph.io/x/conn/v3/gpio"
 	"periph.io/x/conn/v3/gpio/gpioreg"
 	"periph.io/x/host/v3"
@@ -19,7 +23,73 @@ const CommsOutAT220 = "at220"
 const (
 	at220BaudRate  = 115200
 	at220PackBytes = 44
+
+	// How long to hold the trap's request line high waiting for a pack. The trap looks at the
+	// line about every 1.27 s and sends the pack about 1 s after it sees it high.
+	at220RequestTimeout = 10 * time.Second
 )
+
+// at220Service is the DBus service (org.cacophony.trap) for asking the trap for a pack.
+type at220Service struct {
+	pin gpio.PinOut // The Pi's UART TX, which is the trap's pack request line.
+
+	mu    sync.Mutex    // One request at a time.
+	packs chan struct{} // A pack has been read and its event added.
+}
+
+// RequestPack asks the trap for a data pack by holding its request line high, waits for the
+// pack, then uploads the events straight away so the pack's event is sent.
+func (s *at220Service) RequestPack() *dbus.Error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	select { // Forget packs from before this request.
+	case <-s.packs:
+	default:
+	}
+
+	log.Info("Requesting a data pack from the trap.")
+	if err := s.pin.Out(gpio.High); err != nil {
+		return trapDbusErr(fmt.Errorf("failed to set the request line high: %v", err))
+	}
+	var timedOut bool
+	select {
+	case <-s.packs:
+	case <-time.After(at220RequestTimeout):
+		timedOut = true
+	}
+	if err := s.pin.Out(gpio.Low); err != nil {
+		log.Errorf("Failed to set the request line low: %v", err)
+	}
+	if timedOut {
+		return trapDbusErr(fmt.Errorf("no data pack from the trap after %s", at220RequestTimeout))
+	}
+	if err := eventclient.UploadEvents(); err != nil {
+		return trapDbusErr(fmt.Errorf("got the pack but failed to request the events upload: %v", err))
+	}
+	return nil
+}
+
+// startAT220Service exports the service onto the system bus.
+func startAT220Service(s *at220Service) error {
+	conn, err := dbus.SystemBus()
+	if err != nil {
+		return err
+	}
+	reply, err := conn.RequestName(trapDbusName, dbus.NameFlagDoNotQueue)
+	if err != nil {
+		return err
+	}
+	if reply != dbus.RequestNameReplyPrimaryOwner {
+		return errors.New("name already taken")
+	}
+	if err := conn.Export(s, trapDbusPath, trapDbusName); err != nil {
+		return err
+	}
+	return conn.Export(introspect.NewIntrospectable(&introspect.Node{
+		Interfaces: []introspect.Interface{{Name: trapDbusName, Methods: introspect.Methods(s)}},
+	}), trapDbusPath, "org.freedesktop.DBus.Introspectable")
+}
 
 // at220Pack is a data pack from the trap: `$2C<88 hex chars>*<CRC, 4 hex chars>`.
 type at220Pack struct {
@@ -163,6 +233,11 @@ func processAT220(config *CommsConfig) error {
 	}
 	log.Infof("Holding pin '%s' low so the trap only sends packs on events.", config.UartTxPin)
 
+	service := &at220Service{pin: txPin, packs: make(chan struct{}, 1)}
+	if err := startAT220Service(service); err != nil {
+		return fmt.Errorf("failed to start the DBus service: %v", err)
+	}
+
 	for line := range port.Lines {
 		text, nuls := stripNULs(string(line))
 		if nuls > 0 {
@@ -185,6 +260,10 @@ func processAT220(config *CommsConfig) error {
 		})
 		if err != nil {
 			log.Errorf("Failed to add AT220 pack event: %v", err)
+		}
+		select {
+		case service.packs <- struct{}{}:
+		default:
 		}
 	}
 	return fmt.Errorf("serial port closed")
