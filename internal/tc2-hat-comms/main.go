@@ -202,6 +202,13 @@ func Run(inputArgs []string, ver string) error {
 		if err := processATESL(config, args.SendTestClassification, eventsChan); err != nil {
 			return err
 		}
+	case CommsOutAT220:
+		log.Info("Running AT220 output.")
+		config.BaudRate = at220BaudRate
+
+		if err := processAT220(); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unknown output type '%s'", config.CommsOut)
 	}
