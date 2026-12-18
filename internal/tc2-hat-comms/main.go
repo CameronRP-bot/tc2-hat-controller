@@ -206,7 +206,7 @@ func Run(inputArgs []string, ver string) error {
 		log.Info("Running AT220 output.")
 		config.BaudRate = at220BaudRate
 
-		if err := processAT220(); err != nil {
+		if err := processAT220(config); err != nil {
 			return err
 		}
 	default:

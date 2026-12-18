@@ -7,6 +7,8 @@ import (
 
 	"github.com/TheCacophonyProject/tc2-hat-controller/serialhelper"
 	"periph.io/x/conn/v3/gpio"
+	"periph.io/x/conn/v3/gpio/gpioreg"
+	"periph.io/x/host/v3"
 )
 
 // CommsOutAT220 reads the data packs a Gen2/Gen3 AT220 trap sends on its remote comms port.
@@ -82,13 +84,29 @@ func stripNULs(s string) (string, int) {
 }
 
 // processAT220 prints every pack the trap sends. It doesn't act on them yet.
-func processAT220() error {
+func processAT220(config *CommsConfig) error {
 	log.Infof("Reading AT220 data packs at %d baud.", at220BaudRate)
 	port, err := serialhelper.OpenSerial(gpio.High, gpio.Low, at220BaudRate)
 	if err != nil {
 		return fmt.Errorf("failed to open serial port: %v", err)
 	}
 	defer port.Close()
+
+	// The Pi's UART TX is the trap's RX, which is a plain digital input where high asks for a
+	// pack. An idle UART line is high, so the trap would send a pack every few seconds. Take
+	// the pin off the UART and hold it low so the trap only sends packs when events happen.
+	// The UART's RX pin is separate and is still used to read the packs.
+	if _, err := host.Init(); err != nil {
+		return fmt.Errorf("failed to initialize periph: %v", err)
+	}
+	txPin := gpioreg.ByName(config.UartTxPin)
+	if txPin == nil {
+		return fmt.Errorf("failed to find TX pin '%s'", config.UartTxPin)
+	}
+	if err := txPin.Out(gpio.Low); err != nil {
+		return fmt.Errorf("failed to hold TX pin low: %v", err)
+	}
+	log.Infof("Holding pin '%s' low so the trap only sends packs on events.", config.UartTxPin)
 
 	for line := range port.Lines {
 		text, nuls := stripNULs(string(line))
