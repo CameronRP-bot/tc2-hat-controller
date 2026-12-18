@@ -253,10 +253,15 @@ func processAT220(config *CommsConfig) error {
 			log.Warnf("AT220 pack not valid: %v", err)
 			continue
 		}
+		now := time.Now()
+		raw := strings.ToUpper(hex.EncodeToString(pack.Data))
+		if err := at220Packs.Add(at220HistoryEntry{Time: now, Raw: raw}); err != nil {
+			log.Errorf("Failed to save AT220 pack to the history: %v", err)
+		}
 		err = eventclient.AddEvent(eventclient.Event{
-			Timestamp: time.Now(),
+			Timestamp: now,
 			Type:      "at220Pack",
-			Details:   pack.eventDetails(strings.ToUpper(hex.EncodeToString(pack.Data))),
+			Details:   pack.eventDetails(raw),
 		})
 		if err != nil {
 			log.Errorf("Failed to add AT220 pack event: %v", err)
